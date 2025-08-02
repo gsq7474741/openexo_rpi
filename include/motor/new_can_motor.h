@@ -21,9 +21,12 @@ namespace openexo {
  * @brief 新型CAN电机控制模式
  */
 enum class NewMotorMode : uint8_t {
+    OPEN_LOOP = 0x00,       ///< 开环模式
     CURRENT_LOOP = 0x01,    ///< 电流环模式
     VELOCITY_LOOP = 0x02,   ///< 速度环模式  
-    POSITION_LOOP = 0x03    ///< 位置环模式
+    POSITION_LOOP = 0x03,   ///< 位置环模式
+    DISABLE_MOTOR = 0x09,   ///< 失能电机
+    ENABLE_MOTOR = 0x0A     ///< 使能电机
 };
 
 /**

@@ -40,6 +40,8 @@ set(TEST_PROGRAMS
     test_led
     test_manager
     test_can
+    test_can_hal
+    verify_can_hal
 )
 
 # 为每个测试程序创建可执行文件

@@ -84,11 +84,14 @@ bool NewCANMotor::init()
     memset(msg.data, 0, 8);
     msg.data[0] = static_cast<uint8_t>(_motor_id);
     
-    if (!_can_interface->sendMessage(msg))
+    int send_result = _can_interface->sendMessage(msg);
+    std::cout << "NewCANMotor: sendMessage返回值: " << send_result << std::endl;
+    if (send_result != 0)
     {
-        std::cerr << "NewCANMotor: 设置电机ID失败" << std::endl;
+        std::cerr << "NewCANMotor: 设置电机ID失败，返回值: " << send_result << std::endl;
         return false;
     }
+    std::cout << "NewCANMotor: 设置电机ID成功" << std::endl;
     
     // 等待一段时间让电机处理命令
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
@@ -397,77 +400,116 @@ void NewCANMotor::_sendFeedbackCommand(FeedbackMode feedback_mode)
 
 void NewCANMotor::_processCANMessage(const openexo::hal::CANMessage& msg)
 {
-    // 处理电机反馈消息
-    // 根据协议文档，这里需要根据实际的反馈消息格式来解析
-    // 由于文档中没有详细的反馈消息格式，这里提供基本框架
+    // 根据官方协议，反馈报文标识符为 0x96 + 电机ID
+    uint32_t expected_feedback_id = 0x96 + _motor_id;
     
-    switch (msg.id)
+    if (msg.id == expected_feedback_id && msg.dlc >= 8)
     {
-        case 0x200:  // 假设的反馈消息ID，需要根据实际协议调整
-        case 0x201:
-        case 0x202:
-        case 0x203:
+        // 根据官方协议解析反馈数据格式：
+        // [0][1]: 速度测量值 (高8位)(低8位)
+        // [2][3]: 转矩电流值 (高8位)(低8位) 
+        // [4][5]: 位置值 (高8位)(低8位)
+        // [6]: 故障值
+        // [7]: 当前模式
+        
+        // 解析速度 (大端序)
+        int16_t velocity_data = (static_cast<int16_t>(msg.data[0]) << 8) | msg.data[1];
+        _current_velocity = _canDataToVelocity(velocity_data);
+        
+        // 解析转矩电流 (大端序)
+        int16_t current_data = (static_cast<int16_t>(msg.data[2]) << 8) | msg.data[3];
+        _current_current = _canDataToCurrent(current_data);
+        
+        // 解析位置 (大端序)
+        uint16_t position_data = (static_cast<uint16_t>(msg.data[4]) << 8) | msg.data[5];
+        _current_position = _canDataToPosition(position_data);
+        
+        // 解析故障码
+        _fault_code = msg.data[6];
+        
+        // 解析当前模式
+        _current_mode = static_cast<NewMotorMode>(msg.data[7]);
+        
+        // 暂时注释详细调试输出，减少控制台干扰
+        // std::cout << "[NewCANMotor] 接收反馈 ID=" << _motor_id 
+        //           << " 速度=" << _current_velocity << "RPM"
+        //           << " 电流=" << _current_current << "A"
+        //           << " 位置=" << _current_position << "°"
+        //           << " 故障=0x" << std::hex << _fault_code << std::dec
+        //           << " 模式=" << static_cast<int>(_current_mode) << std::endl;
+    }
+    else if (msg.id == (0x200 + _motor_id))
+    {
+        // 处理模式设置反馈 (0x200 + 电机ID)
+        if (msg.dlc >= 1)
         {
-            // 解析速度、位置、电流等反馈数据
-            if (msg.dlc >= 8)
-            {
-                // 示例：假设前2字节是速度，中间2字节是位置，后面是其他数据
-                int16_t velocity_data = (msg.data[1] << 8) | msg.data[0];
-                int16_t position_data = (msg.data[3] << 8) | msg.data[2];
-                
-                _current_velocity = _canDataToVelocity(velocity_data);
-                _current_position = _canDataToPosition(static_cast<uint16_t>(position_data));
-            }
-            break;
+            _current_mode = static_cast<NewMotorMode>(msg.data[0]);
+            std::cout << "[NewCANMotor] 模式设置反馈 ID=" << _motor_id 
+                      << " 当前模式=" << static_cast<int>(_current_mode) << std::endl;
         }
-        default:
-            // 未知消息ID
-            break;
+    }
+    else if (msg.id == (0x264 + _motor_id))
+    {
+        // 处理反馈方式设置反馈 (0x264 + 电机ID)
+        if (msg.dlc >= 1)
+        {
+            _feedback_mode = static_cast<FeedbackMode>(msg.data[0]);
+            std::cout << "[NewCANMotor] 反馈方式设置反馈 ID=" << _motor_id 
+                      << " 反馈方式=" << static_cast<int>(_feedback_mode) << std::endl;
+        }
     }
 }
 
 int16_t NewCANMotor::_currentToCANData(float current)
 {
-    // 电流范围：±33A 对应 ±32767
-    float normalized = current / CURRENT_RANGE;
-    normalized = std::max(-1.0f, std::min(1.0f, normalized));
-    return static_cast<int16_t>(normalized * DATA_MAX);
+    // 根据官方文档：电流范围-33A~33A对应-32767~32767
+    float scale_factor = 32767.0f / 33.0f;  // 约993.24
+    int16_t result = static_cast<int16_t>(current * scale_factor);
+    // 限制在官方范围内
+    result = std::max(static_cast<int16_t>(-32767), std::min(static_cast<int16_t>(32767), result));
+    return result;
 }
 
 int16_t NewCANMotor::_velocityToCANData(float velocity)
 {
-    // 速度范围：±210RPM 对应 ±21000 (根据文档，给定值范围是±21000)
-    float scale_factor = 21000.0f / VELOCITY_RANGE;  // 100倍缩放
-    return static_cast<int16_t>(velocity * scale_factor);
+    // 根据官方文档：速度范围-210~210RPM对应-21000~21000
+    // 即分辨率为0.01RPM
+    float scale_factor = 100.0f;  // 1RPM = 100个数据单位
+    int16_t result = static_cast<int16_t>(velocity * scale_factor);
+    // 限制在官方范围内
+    result = std::max(static_cast<int16_t>(-21000), std::min(static_cast<int16_t>(21000), result));
+    return result;
 }
 
 uint16_t NewCANMotor::_positionToCANData(float position)
 {
-    // 位置范围：0~360° 对应 0~32767
-    float normalized = position / POSITION_RANGE;
-    normalized = std::max(0.0f, std::min(1.0f, normalized));
-    return static_cast<uint16_t>(normalized * POS_DATA_MAX);
+    // 根据官方文档：位置范围0~360°对应0~32767
+    float scale_factor = 32767.0f / 360.0f;  // 约91.02 units per degree
+    uint16_t result = static_cast<uint16_t>(position * scale_factor);
+    // 限制在官方范围内
+    result = std::min(static_cast<uint16_t>(32767), result);
+    return result;
 }
 
 float NewCANMotor::_canDataToCurrent(int16_t can_data)
 {
-    // 将CAN数据转换回电流值
-    float normalized = static_cast<float>(can_data) / DATA_MAX;
-    return normalized * CURRENT_RANGE;
+    // 根据官方文档：数据范围-32767~32767对应电流-33A~33A
+    float scale_factor = 33.0f / 32767.0f;  // 约1.007mA per unit
+    return static_cast<float>(can_data) * scale_factor;
 }
 
 float NewCANMotor::_canDataToVelocity(int16_t can_data)
 {
-    // 将CAN数据转换回速度值
-    float scale_factor = 21000.0f / VELOCITY_RANGE;
-    return static_cast<float>(can_data) / scale_factor;
+    // 根据官方文档：数据范围-21000~21000对应速度-210~210RPM
+    // 分辨率为0.01RPM
+    return static_cast<float>(can_data) / 100.0f;
 }
 
 float NewCANMotor::_canDataToPosition(uint16_t can_data)
 {
-    // 将CAN数据转换回位置值
-    float normalized = static_cast<float>(can_data) / POS_DATA_MAX;
-    return normalized * POSITION_RANGE;
+    // 根据官方文档：数据范围0~32767对应位置0~360°
+    float scale_factor = 360.0f / 32767.0f;  // 约0.011 degrees per unit
+    return static_cast<float>(can_data) * scale_factor;
 }
 
 } // namespace openexo
