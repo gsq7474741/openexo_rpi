@@ -35,6 +35,10 @@ NewCANMotor::NewCANMotor(int motor_id, openexo::hal::CAN_HAL* can_interface)
     _current_mode = NewMotorMode::VELOCITY_LOOP;  // 默认速度环
     _feedback_mode = FeedbackMode::QUERY;         // 默认查询方式
     
+    // 初始化频率控制参数
+    _query_interval = 100;      // 默认每100次update调用查询一次（约0.05Hz，当update为5Hz时）
+    _feedback_rate_hz = 100;    // 电机硬件反馈频率100Hz（根据官方协议）
+    
     // 初始化目标值
     _target_current = 0.0f;
     _target_velocity = 0.0f;
@@ -252,8 +256,8 @@ void NewCANMotor::update()
     
     _update_count++;
     
-    // 如果是查询模式，定期查询状态
-    if (_feedback_mode == FeedbackMode::QUERY && (_update_count % 100) == 0)
+    // 如果是查询模式，按配置的间隔查询状态
+    if (_feedback_mode == FeedbackMode::QUERY && (_update_count % _query_interval) == 0)
     {
         QueryType queries[] = {QueryType::VELOCITY, QueryType::POSITION, QueryType::FAULT_CODE};
         queryStatus(queries, 3, 0xAA);
@@ -261,7 +265,7 @@ void NewCANMotor::update()
     
     // 处理接收到的CAN消息
     openexo::hal::CANMessage msg;
-    while (_can_interface->receiveMessage(msg))
+    while (openexo::hal::CAN_HAL::receiveMessage(msg) == 0)  // 使用静态方法
     {
         _processCANMessage(msg);
     }
@@ -430,13 +434,10 @@ void NewCANMotor::_processCANMessage(const openexo::hal::CANMessage& msg)
         // 解析当前模式
         _current_mode = static_cast<NewMotorMode>(msg.data[7]);
         
-        // 暂时注释详细调试输出，减少控制台干扰
-        // std::cout << "[NewCANMotor] 接收反馈 ID=" << _motor_id 
-        //           << " 速度=" << _current_velocity << "RPM"
-        //           << " 电流=" << _current_current << "A"
-        //           << " 位置=" << _current_position << "°"
-        //           << " 故障=0x" << std::hex << _fault_code << std::dec
-        //           << " 模式=" << static_cast<int>(_current_mode) << std::endl;
+        // 简化的反馈信息（可选）
+        // std::cout << "[Motor" << _motor_id << "] V=" << std::fixed << std::setprecision(1) 
+        //           << _current_velocity << "RPM I=" << std::setprecision(2) << _current_current 
+        //           << "A P=" << std::setprecision(1) << _current_position << "°" << std::endl;
     }
     else if (msg.id == (0x200 + _motor_id))
     {
@@ -510,6 +511,27 @@ float NewCANMotor::_canDataToPosition(uint16_t can_data)
     // 根据官方文档：数据范围0~32767对应位置0~360°
     float scale_factor = 360.0f / 32767.0f;  // 约0.011 degrees per unit
     return static_cast<float>(can_data) * scale_factor;
+}
+
+void NewCANMotor::setQueryInterval(uint32_t interval_updates)
+{
+    if (interval_updates > 0) {
+        _query_interval = interval_updates;
+        std::cout << "[NewCANMotor] 设置查询间隔: " << interval_updates 
+                  << " 次update调用" << std::endl;
+    }
+}
+
+void NewCANMotor::setFeedbackRate(uint32_t rate_hz)
+{
+    if (rate_hz > 0) {
+        _feedback_rate_hz = rate_hz;
+        std::cout << "[NewCANMotor] 设置期望反馈采样率: " << rate_hz 
+                  << " Hz" << std::endl;
+        
+        // 注意：实际的反馈采样率由电机硬件决定（100Hz），
+        // 这个参数主要用于记录和显示期望值
+    }
 }
 
 } // namespace openexo

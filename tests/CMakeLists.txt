@@ -42,6 +42,14 @@ set(TEST_PROGRAMS
     test_can
     test_can_hal
     verify_can_hal
+    motor_calibration
+    current_control_fix
+    test_smooth_motor
+    motor_id_programmer
+    interactive_motor_control
+    multi_motor_control
+    simple_motor_control
+    motor_control_demo
 )
 
 # 为每个测试程序创建可执行文件

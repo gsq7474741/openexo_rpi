@@ -318,8 +318,8 @@ void CAN_HAL::close() {
         }
         
         // 关闭CAN接口
-        std::string cmd = "ip link set " + interface_ + " down";
-        system(cmd.c_str());
+        // std::string cmd = "ip link set " + interface_ + " down";
+        // system(cmd.c_str());
         
         initialized_ = false;
     }

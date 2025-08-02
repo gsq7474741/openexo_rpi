@@ -179,6 +179,34 @@ public:
      * @return 当前控制模式
      */
     NewMotorMode getCurrentMode() const { return _current_mode; }
+    
+    /**
+     * @brief 设置查询间隔（仅在查询模式下有效）
+     * 
+     * @param interval_updates 查询间隔（update调用次数）
+     */
+    void setQueryInterval(uint32_t interval_updates);
+    
+    /**
+     * @brief 设置期望的反馈采样率
+     * 
+     * @param rate_hz 反馈采样率 (Hz)
+     */
+    void setFeedbackRate(uint32_t rate_hz);
+    
+    /**
+     * @brief 获取当前查询间隔
+     * 
+     * @return 查询间隔（update调用次数）
+     */
+    uint32_t getQueryInterval() const { return _query_interval; }
+    
+    /**
+     * @brief 获取当前反馈采样率
+     * 
+     * @return 反馈采样率 (Hz)
+     */
+    uint32_t getFeedbackRate() const { return _feedback_rate_hz; }
 
 private:
     int _motor_id;                          ///< 电机ID (1-8)
@@ -202,6 +230,10 @@ private:
     bool _enabled;              ///< 是否启用
     bool _initialized;          ///< 是否已初始化
     uint32_t _update_count;     ///< 更新计数
+    
+    // 频率控制参数
+    uint32_t _query_interval;   ///< 查询间隔（update调用次数）
+    uint32_t _feedback_rate_hz; ///< 期望的反馈采样率 (Hz)
     
     // 协议常量
     static const uint32_t CAN_ID_MOTOR_1_4 = 0x32;     ///< 控制电机1-4的CAN ID
